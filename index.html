@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Private page</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#6f0f2a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<style>
+html{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#6f0f2a;color:#fff3ee;font:18px/1.45 Jost,Futura,"Century Gothic",system-ui,sans-serif}
+main{padding:24px;max-width:34ch;text-align:center}h1{font-size:26px;font-weight:600;margin:0 0 10px}p{margin:0;color:#f3cdd0}button{font:inherit;font-weight:600;margin-top:20px;min-height:44px;padding:8px 18px;border:0;border-radius:6px;background:#fff3ee;color:#560a1f}[hidden]{display:none}
+</style>
+</head>
+<body>
+<main><h1 id="h" hidden>This page is private</h1><p id="t" role="status"></p><button id="b" hidden>Try again</button></main>
+<script>
+/* Everything of this app lies encrypted in app.bin. It opens only with the key, which comes with the link from the owner's laptop
+   (after the # sign, so it is never sent to a server) and is then kept in this browser. */
+(async () => {
+  const KEY = 'tanda-key', $ = i => document.getElementById(i), say = (h, t, again) => { $('h').textContent = h; $('h').hidden = !h; $('t').textContent = t; $('b').hidden = !again; };
+  $('b').onclick = () => location.reload();
+  const kept = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  const link = new URLSearchParams(location.hash.slice(1)), fresh = link.get('k') || '';
+  if (fresh) history.replaceState(null, '', location.pathname + location.search);                      // the key does not stay in the address
+  if (!fresh && !kept()) { say('This page is private', 'It opens only with the code from the laptop it belongs to.'); return; }
+  const slow = setTimeout(() => say('', 'Opening …'), 700); let box;
+  try { const get = c => fetch('app.bin', { cache: c }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }); box = await get('no-cache').catch(() => get('force-cache')); }
+  catch (e) { clearTimeout(slow); say('', 'The app could not be loaded. Are you online?', true); return; }
+  const open = async text => { const raw = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.slice(0, 12) }, k, box.slice(12)); };
+  let plain = null, used = '';
+  for (const k of [fresh, kept()]) if (k && !plain) try { plain = await open(k); used = k; } catch (e) { /* this key does not fit */ }
+  clearTimeout(slow);
+  if (!plain) { say('This page is private', fresh ? 'The key in this link does not fit. Make a new code on the laptop.' : 'The key has changed. Scan the code on the laptop once more.'); return; }
+  try {
+    const app = JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    try { localStorage.setItem(KEY, used); } catch (e) { /* asked again next time */ }
+    window.TANDA = { files: app.files, key: used, code: used === fresh ? { p: link.get('p') || '', c: link.get('c') || '' } : {} };
+    document.open(); document.write(app.html); document.close();
+  } catch (e) { say('', 'It could not be opened in this browser. Please use Chrome.'); }
+})();
+</script>
+</body>
+</html>
